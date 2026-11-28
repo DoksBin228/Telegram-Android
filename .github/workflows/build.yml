@@ -19,14 +19,15 @@ jobs:
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
-          distribution: 'temurin'
+          java-version: "17"
+          distribution: "temurin"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Inject Dobrogram Mod, Badges, Ghost Mode & App Icon
+      - name: Prepare Resources and Icon
         run: |
+          set -e
           mv -f TMessagesProj/src/main/res/drawable/1795873837165.jpg TMessagesProj/src/main/res/drawable/dobro_cat.jpg 2>/dev/null || true
           mv -f TMessagesProj/src/main/res/drawable/37abd7ba-2f1d-4301-a49d-a7a4f27eb2ad.jpeg TMessagesProj/src/main/res/drawable/dobro_app_icon.jpg 2>/dev/null || true
           mv -f dobro_app_icon.jpg TMessagesProj/src/main/res/drawable/dobro_app_icon.jpg 2>/dev/null || true
@@ -37,11 +38,24 @@ jobs:
               cp -f "$ICON_SRC" "$target"
             done
           fi
+          find TMessagesProj/src/main/res/values* -name "strings.xml" -exec sed -i 's/>Telegram</>Dobrogram</g' {} +
 
-          mkdir -p TMessagesProj/src/main/java/org/telegram/messenger
-          mkdir -p TMessagesProj/src/main/java/org/telegram/ui
+      - name: Generate Dobrogram Classes and Patch Sources
+        run: |
+          python3 - << 'PY'
+import os
 
-          cat << 'EOF' > TMessagesProj/src/main/java/org/telegram/messenger/DobrogramBadges.java
+os.makedirs("TMessagesProj/src/main/java/org/telegram/messenger", exist_ok=True)
+os.makedirs("TMessagesProj/src/main/java/org/telegram/ui", exist_ok=True)
+
+c_id = os.environ.get("CREATOR_ID", "").strip() or "0"
+c_user = os.environ.get("CREATOR_USER", "").strip()
+
+def write_file(rel_path, content):
+    with open(rel_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(content.lstrip("\n"))
+
+write_file("TMessagesProj/src/main/java/org/telegram/messenger/DobrogramBadges.java", """
 package org.telegram.messenger;
 
 import android.content.Context;
@@ -145,9 +159,9 @@ public class DobrogramBadges {
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 }
-EOF
+""")
 
-          cat << 'EOF' > TMessagesProj/src/main/java/org/telegram/messenger/DobrogramPlugins.java
+write_file("TMessagesProj/src/main/java/org/telegram/messenger/DobrogramPlugins.java", """
 package org.telegram.messenger;
 
 import android.app.Activity;
@@ -258,9 +272,9 @@ public class DobrogramPlugins {
         return text;
     }
 }
-EOF
+""")
 
-          cat << 'EOF' > TMessagesProj/src/main/java/org/telegram/ui/DobrogramPluginsActivity.java
+write_file("TMessagesProj/src/main/java/org/telegram/ui/DobrogramPluginsActivity.java", """
 package org.telegram.ui;
 
 import android.content.Context;
@@ -433,9 +447,9 @@ public class DobrogramPluginsActivity extends BaseFragment {
         }
     }
 }
-EOF
+""")
 
-          cat << 'EOF' > TMessagesProj/src/main/java/org/telegram/messenger/DobrogramConfig.java
+write_file("TMessagesProj/src/main/java/org/telegram/messenger/DobrogramConfig.java", """
 package org.telegram.messenger;
 
 import android.app.Activity;
@@ -814,9 +828,9 @@ public class DobrogramConfig {
         }
     }
 }
-EOF
+""")
 
-          cat << 'EOF' > TMessagesProj/src/main/java/org/telegram/ui/DobrogramSettingsActivity.java
+write_file("TMessagesProj/src/main/java/org/telegram/ui/DobrogramSettingsActivity.java", """
 package org.telegram.ui;
 
 import android.content.Context;
@@ -1095,21 +1109,14 @@ public class DobrogramSettingsActivity extends BaseFragment {
         }
     }
 }
-EOF
+""")
 
-          python3 - << 'PY'
-import os
-
-c_id = os.environ.get("CREATOR_ID", "").strip()
-c_user = os.environ.get("CREATOR_USER", "").strip()
 cfg_path = "TMessagesProj/src/main/java/org/telegram/messenger/DobrogramConfig.java"
-if os.path.exists(cfg_path):
-    with open(cfg_path, "r", encoding="utf-8") as f:
-        cfg = f.read()
-    cfg = cfg.replace("__CREATOR_ID__", c_id if c_id else "0")
-    cfg = cfg.replace("__CREATOR_USER__", c_user)
-    with open(cfg_path, "w", encoding="utf-8") as f:
-        f.write(cfg)
+with open(cfg_path, "r", encoding="utf-8") as f:
+    cfg = f.read()
+cfg = cfg.replace("__CREATOR_ID__", c_id).replace("__CREATOR_USER__", c_user)
+with open(cfg_path, "w", encoding="utf-8", newline="\n") as f:
+    f.write(cfg)
 
 def patch_file(path, replacements, label):
     if not os.path.exists(path):
@@ -1123,7 +1130,7 @@ def patch_file(path, replacements, label):
             content = content.replace(old, new, 1)
             changed = True
     if changed:
-        with open(path, "w", encoding="utf-8") as f:
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(content)
         print(f"[OK] {label}: patched")
     else:
@@ -1196,8 +1203,6 @@ patch_file(
     "SendMessagesHelper"
 )
 PY
-
-          find TMessagesProj/src/main/res/values* -name "strings.xml" -exec sed -i 's/>Telegram</>Dobrogram</g' {} +
 
       - name: Build Dobrogram APK
         run: |
